@@ -20,6 +20,24 @@ using ExplicitImports: is_struct_type_param, is_struct_field_name, is_for_arg,
 using TestPkg, Markdown
 using Compat: Compat # load for compat skipping tests
 
+@testset "explicit import key inference" begin
+    row_type = @NamedTuple{name::Symbol, location::String, value::Any,
+                           importing_from::Union{Module,Symbol}, whichmodule::Module,
+                           public_import::Union{Missing,Bool}, importing_from_owns_name::Bool,
+                           importing_from_submodule_owns_name::Bool, stale::Bool, internal_import::Bool}
+    key_type = @NamedTuple{name::Symbol, importing_from::Union{Module,Symbol}}
+    @test only(Base.return_types(ExplicitImports.explicit_import_key, Tuple{row_type})) === key_type
+    rows = row_type[(; name=:sin, location="a", value=sin, importing_from=Base,
+                     whichmodule=Base, public_import=true, importing_from_owns_name=true,
+                     importing_from_submodule_owns_name=true, stale=false, internal_import=false),
+                    (; name=:sin, location="b", value=sin, importing_from=:Unknown,
+                     whichmodule=Base, public_import=missing, importing_from_owns_name=false,
+                     importing_from_submodule_owns_name=false, stale=false, internal_import=false)]
+    @test ExplicitImports.explicit_import_key(rows[1]) == (; name=:sin, importing_from=Base)
+    @test ExplicitImports.explicit_import_key(rows[2]) == (; name=:sin, importing_from=:Unknown)
+    @test length(Set{key_type}(ExplicitImports.explicit_import_key.(rows))) == 2
+end
+
 if pwd() != joinpath(pkgdir(ExplicitImports), "test")
     @warn """Tests must be run from test directory, call `cd(joinpath(pkgdir(ExplicitImports), "test"))` before running to avoid spurious errors"""
 end
@@ -324,6 +342,11 @@ include("issue_140.jl")
                                 [:LinearAlgebra] => :svd,
                                 [:., :., :TestModA, :SubModB] => :exported_b,
                                 [:., :., :TestModA, :SubModB] => :f]
+
+        import_rows, _ = analyze_explicitly_imported_names(ModImports, "imports.jl")
+        repeated = filter(row -> row.name === :exported_c, import_rows)
+        @test length(repeated) == 1
+        @test startswith(only(repeated).location, "imports.jl:2:")
 
         imps = DataFrame(improper_explicit_imports_nonrecursive(ModImports, "imports.jl";
                                                                 allow_internal_imports=false))

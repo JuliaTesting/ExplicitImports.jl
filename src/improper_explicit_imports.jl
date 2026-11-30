@@ -1,3 +1,5 @@
+explicit_import_key(row) = @NamedTuple{name::Symbol, importing_from::Union{Module,Symbol}}((row.name, row.importing_from))
+
 function analyze_explicitly_imported_names(mod::Module, file=pathof(mod);
                                            # private undocumented kwarg for hoisting this analysis
                                            file_analysis=get_names_used(file))
@@ -40,7 +42,13 @@ function analyze_explicitly_imported_names(mod::Module, file=pathof(mod);
 
     # Sort first, so we get the "first" time each is used
     sort!(table; by=nt -> (; nt.name, nt.location))
-    unique!(nt -> (; nt.name, nt.importing_from), table)
+    seen = Set{@NamedTuple{name::Symbol, importing_from::Union{Module,Symbol}}}()
+    filter!(table) do row
+        key = explicit_import_key(row)
+        key in seen && return false
+        push!(seen, key)
+        return true
+    end
     return table, tainted
 end
 
